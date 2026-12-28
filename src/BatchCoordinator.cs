@@ -1089,7 +1089,9 @@ namespace MediaForge
 
         private static string MakeResumeKey(string sourcePath, long sizeBytes, long ticks)
         {
-            return string.Format("{0}|{1}|{2}", (sourcePath ?? string.Empty).ToLowerInvariant(), sizeBytes, ticks);
+            string normSrc = sourcePath ?? string.Empty;
+            try { if (normSrc.Length > 0) normSrc = Path.GetFullPath(normSrc); } catch { }
+            return string.Format("{0}|{1}|{2}", normSrc.ToLowerInvariant(), sizeBytes, ticks);
         }
 
         private static Dictionary<string, ResumeEntry> LoadResumeJournal(string journalPath, BatchSettings settings)
@@ -1110,6 +1112,7 @@ namespace MediaForge
                     if (!long.TryParse(parts[4], out outBytes)) continue;
 
                     string outPath = parts[3];
+                    try { outPath = Path.GetFullPath(outPath); } catch { }
                     if (settings.OutputMode == OutputMode.SeparateFolder && !string.IsNullOrWhiteSpace(settings.OutputRootFolder))
                     {
                         string normRoot = Path.GetFullPath(settings.OutputRootFolder).TrimEnd('\\') + "\\";
@@ -1140,12 +1143,16 @@ namespace MediaForge
                 {
                     string dir = Path.GetDirectoryName(journalPath);
                     if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                    string normSrc = item.SourcePath;
+                    string normOut = res.OutputPath;
+                    try { normSrc = Path.GetFullPath(normSrc); } catch { }
+                    try { normOut = Path.GetFullPath(normOut); } catch { }
                     string line = string.Format(
                         "{0}\t{1}\t{2}\t{3}\t{4}\t{5}",
-                        item.SourcePath,
+                        normSrc,
                         item.OriginalBytes,
                         item.LastWriteUtcTicks,
-                        res.OutputPath,
+                        normOut,
                         res.OutputBytes,
                         (res.FormatSummary ?? string.Empty).Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' '));
                     File.AppendAllText(journalPath, line + Environment.NewLine, Encoding.UTF8);
