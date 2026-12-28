@@ -1,0 +1,59 @@
+name: Build & Verify MediaForge
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build & End-to-End Self-Test (Windows x64)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build MediaForge.exe & run 7-part standalone self-test
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File .\build.ps1 -HeadlessCI
+          $exe = Get-Item .\MediaForge.exe
+          Write-Host "Built $($exe.Name): $([Math]::Round($exe.Length / 1MB, 1)) MB"
+          if ($exe.Length -lt 10MB) {
+            throw "Unexpected binary size (missing embedded FFmpeg?): $($exe.Length) bytes"
+          }
+          $hash = (Get-FileHash -Path $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  MediaForge.exe" | Set-Content -Path .\build\SHA256SUMS.txt -Encoding ASCII
+          Get-Content .\build\SHA256SUMS.txt
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MediaForge-windows-x64
+          path: |
+            MediaForge.exe
+            build/SHA256SUMS.txt
+          retention-days: 30
+
+      - name: Publish GitHub Release on tag (if not already published)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag .\MediaForge.exe .\build\SHA256SUMS.txt `
+              --title "MediaForge $tag" `
+              --generate-notes
+          } else {
+            Write-Host "Release $tag already exists — preserving existing release assets."
+          }

@@ -1,0 +1,35 @@
+# Compiled binaries & release checksums (shipped via GitHub Releases)
+MediaForge.exe
+MediaForge-*.exe
+SHA256SUMS.txt
+*.exe
+*.dll
+*.zip
+*.ico
+
+# Build & local runtime folders
+build/
+tools/
+dist/
+bin/
+obj/
+
+# Runtime journals & temporary media
+*.tmp
+*.tsv
+*.log
+*.mp4
+*.mkv
+*.avi
+*.mov
+*.webm
+
+# IDE & OS metadata
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+Thumbs.db
+Desktop.ini
+.DS_Store
