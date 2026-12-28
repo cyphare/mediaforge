@@ -500,6 +500,7 @@ namespace MediaForge
 
         public static string ResolveOutputDirectory(QueueItem item, BatchSettings settings)
         {
+            string resolved;
             if (settings.OutputMode == OutputMode.SeparateFolder)
             {
                 string rootOut = settings.OutputRootFolder;
@@ -510,13 +511,16 @@ namespace MediaForge
                         : Path.GetDirectoryName(item.SourcePath);
                     rootOut = fallbackBase.TrimEnd('\\', '/') + "_MediaForge";
                 }
-                if (string.IsNullOrEmpty(item.RelativeFolder))
-                {
-                    return rootOut;
-                }
-                return Path.Combine(rootOut, item.RelativeFolder);
+                resolved = string.IsNullOrEmpty(item.RelativeFolder)
+                    ? rootOut
+                    : Path.Combine(rootOut, item.RelativeFolder);
             }
-            return Path.GetDirectoryName(item.SourcePath);
+            else
+            {
+                resolved = Path.GetDirectoryName(item.SourcePath);
+            }
+            try { if (!string.IsNullOrEmpty(resolved)) resolved = Path.GetFullPath(resolved); } catch { }
+            return resolved;
         }
 
         public static string ResolveFinalOutputPath(

@@ -135,6 +135,24 @@ foreach ($s in $sources) {
     $cscArgs += (Join-Path $srcDir $s)
 }
 
+# If an existing MediaForge.exe is currently open/running, move it aside cleanly (NTFS allows renaming a running EXE)
+Get-ChildItem -Path $buildDir -Filter "MediaForge.prev_*.exe" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+if (Test-Path $outExe) {
+    $isLocked = $false
+    try {
+        $fs = [System.IO.File]::Open($outExe, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+        $fs.Close()
+    }
+    catch {
+        $isLocked = $true
+    }
+    if ($isLocked) {
+        $prevExe = Join-Path $buildDir ("MediaForge.prev_" + [Guid]::NewGuid().ToString("N").Substring(0, 6) + ".exe")
+        Write-Host "  Existing MediaForge.exe is currently open; renaming running binary aside to build\..."
+        Move-Item -Path $outExe -Destination $prevExe -Force
+    }
+}
+
 & $csc @cscArgs
 if ($LASTEXITCODE -ne 0) { throw "Failed to compile MediaForge.exe (exit $LASTEXITCODE)" }
 

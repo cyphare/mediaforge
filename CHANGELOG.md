@@ -2,6 +2,16 @@
 
 All notable changes to **MediaForge** are documented in this file.
 
+## [1.0.1] - 2026-12-28
+
+### Fixed
+- **Strict Zero File-Size Inflation Guarantee (All Modes & Formats):**
+  - Added pure-C# lossless metadata strippers for JPEG (`StripJpegMetadataLossless` removing `APP1`/`APP12`/`APP13`/`COM` without re-encoding pixels) and PNG (`StripPngMetadataLossless` removing `eXIf`/`tEXt`/`zTXt`/`iTXt`/`tIME`), plus lossless FFmpeg `-c copy -map_metadata -1` metadata stripping for already-optimal `.mp4` files.
+  - Pre-compressed images (such as WhatsApp JPEGs) and compact videos run under **Smart Visual Quality (High / Q88 / CRF 20)** with **Strip EXIF & GPS metadata** enabled now preserve or shrink file size instead of re-encoding larger.
+  - Enforced `outputBytes <= originalBytes` across cross-format photo conversions (e.g., tight `.webp` → `.jpg`) and re-encoded videos across every compression mode.
+- **Laptop Resolution `WorkArea` Window Fitting:** Clamped `MainWindow` (`1180 × 680`) and `PreviewDialog` (`900 × 600`) inside `SystemParameters.WorkArea` with visible top/left margins and `SourceInitialized` bounds clamping so the title bar never starts off-screen on `1366 × 768` (`1366 × 728` work area) or smaller displays and stays effortlessly draggable.
+- **Automated Verification (`8/8`):** Added Test 8 in `--selftest` covering WhatsApp-style Q70 JPEG lossless EXIF stripping, tight WebP → JPG, compact MP4/WebM zero-inflation checks, and WorkArea window bounds validation.
+
 ## [1.0.0] - 2026-12-28
 
 ### Added

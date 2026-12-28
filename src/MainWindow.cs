@@ -97,11 +97,7 @@ namespace MediaForge
         public MainWindow(string[] startupArgs)
         {
             Title = "MediaForge — Batch Photo & Video Converter + Smart Compressor";
-            Width = 1280;
-            Height = 800;
-            MinWidth = 1020;
-            MinHeight = 660;
-            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            Theme.FitWindowToWorkArea(this, 1180, 680, 880, 520);
             Background = Theme.Bg;
             Foreground = Theme.TextPrimary;
             FontFamily = new FontFamily("Segoe UI");
@@ -153,7 +149,7 @@ namespace MediaForge
             header.Background = Theme.Surface;
             header.BorderBrush = Theme.Border;
             header.BorderThickness = new Thickness(0, 0, 0, 1);
-            header.Padding = new Thickness(18, 11, 18, 11);
+            header.Padding = new Thickness(16, 9, 16, 9);
 
             DockPanel headerDock = new DockPanel();
             headerDock.LastChildFill = true;
@@ -252,11 +248,11 @@ namespace MediaForge
             // === MAIN WORKSPACE ===
             Grid body = new Grid();
             body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(390) });
+            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(356) });
 
             // Left: Filter Bar + Virtualized Queue
             Grid leftPane = new Grid();
-            leftPane.Margin = new Thickness(16, 14, 12, 12);
+            leftPane.Margin = new Thickness(14, 10, 10, 10);
             leftPane.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             leftPane.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
@@ -379,7 +375,7 @@ namespace MediaForge
             ScrollViewer sidebarScroll = new ScrollViewer();
             sidebarScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             sidebarScroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
-            sidebarScroll.Margin = new Thickness(0, 14, 16, 12);
+            sidebarScroll.Margin = new Thickness(0, 10, 14, 10);
 
             StackPanel sideStack = new StackPanel();
             sideStack.Children.Add(BuildMediaFormatCard());
@@ -399,7 +395,7 @@ namespace MediaForge
             footer.Background = Theme.Surface;
             footer.BorderBrush = Theme.Border;
             footer.BorderThickness = new Thickness(0, 1, 0, 0);
-            footer.Padding = new Thickness(18, 12, 18, 12);
+            footer.Padding = new Thickness(16, 10, 16, 10);
 
             Grid footGrid = new Grid();
             footGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -488,7 +484,7 @@ namespace MediaForge
 
             GridViewColumn cType = new GridViewColumn();
             cType.Header = "Type";
-            cType.Width = 66;
+            cType.Width = 58;
             cType.CellTemplate = ParseTemplate(@"
                 <DataTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"">
                     <Border Background=""#1C2436"" BorderBrush=""{Binding KindBrush}"" BorderThickness=""1"" CornerRadius=""4"" Padding=""5,1"" HorizontalAlignment=""Left"">
@@ -499,7 +495,7 @@ namespace MediaForge
 
             GridViewColumn cFile = new GridViewColumn();
             cFile.Header = "File & Relative Subfolder";
-            cFile.Width = 225;
+            cFile.Width = 215;
             cFile.CellTemplate = ParseTemplate(@"
                 <DataTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"">
                     <TextBlock Text=""{Binding DisplayLocation}"" ToolTip=""{Binding SourcePath}"" Foreground=""#F8FAFC"" FontSize=""12"" TextTrimming=""CharacterEllipsis""/>
@@ -508,7 +504,7 @@ namespace MediaForge
 
             GridViewColumn cOrig = new GridViewColumn();
             cOrig.Header = "Original";
-            cOrig.Width = 80;
+            cOrig.Width = 74;
             cOrig.CellTemplate = ParseTemplate(@"
                 <DataTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"">
                     <TextBlock Text=""{Binding OriginalSizeText}"" Foreground=""#CBD5E1"" FontSize=""11.8""/>
@@ -517,7 +513,7 @@ namespace MediaForge
 
             GridViewColumn cTarget = new GridViewColumn();
             cTarget.Header = "Target";
-            cTarget.Width = 104;
+            cTarget.Width = 96;
             cTarget.CellTemplate = ParseTemplate(@"
                 <DataTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"">
                     <TextBlock Text=""{Binding TargetText}"" Foreground=""#94A3B8"" FontSize=""11.5"" TextTrimming=""CharacterEllipsis""/>
@@ -526,7 +522,7 @@ namespace MediaForge
 
             GridViewColumn cStatus = new GridViewColumn();
             cStatus.Header = "Status";
-            cStatus.Width = 108;
+            cStatus.Width = 98;
             cStatus.CellTemplate = ParseTemplate(@"
                 <DataTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"">
                     <TextBlock Text=""{Binding StatusText}"" Foreground=""{Binding StatusBrush}"" FontSize=""11.8"" FontWeight=""SemiBold""/>
@@ -535,7 +531,7 @@ namespace MediaForge
 
             GridViewColumn cOut = new GridViewColumn();
             cOut.Header = "Output & Size";
-            cOut.Width = 215;
+            cOut.Width = 175;
             cOut.CellTemplate = ParseTemplate(@"
                 <DataTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"">
                     <StackPanel Orientation=""Horizontal"">
@@ -547,7 +543,7 @@ namespace MediaForge
 
             GridViewColumn cSaved = new GridViewColumn();
             cSaved.Header = "Saved";
-            cSaved.Width = 68;
+            cSaved.Width = 62;
             cSaved.CellTemplate = ParseTemplate(@"
                 <DataTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"">
                     <TextBlock Text=""{Binding SavingsText}"" Foreground=""{Binding SavingsBrush}"" FontWeight=""SemiBold"" FontSize=""11.8""/>
@@ -1487,8 +1483,8 @@ namespace MediaForge
             card.BorderBrush = Theme.Border;
             card.BorderThickness = new Thickness(1);
             card.CornerRadius = new CornerRadius(10);
-            card.Padding = new Thickness(13, 11, 13, 12);
-            card.Margin = new Thickness(0, 0, 0, 10);
+            card.Padding = new Thickness(12, 9, 12, 10);
+            card.Margin = new Thickness(0, 0, 0, 8);
 
             StackPanel outer = new StackPanel();
             TextBlock hdr = new TextBlock();

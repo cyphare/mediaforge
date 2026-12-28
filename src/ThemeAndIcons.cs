@@ -415,6 +415,63 @@ namespace MediaForge
             app.Resources.MergedDictionaries.Add(dict);
         }
 
+        public static void ComputeWorkAreaFit(
+            Rect wa,
+            double desiredWidth,
+            double desiredHeight,
+            double minWidth,
+            double minHeight,
+            out double outWidth,
+            out double outHeight,
+            out double outLeft,
+            out double outTop,
+            out double outMinWidth,
+            out double outMinHeight)
+        {
+            double maxW = Math.Max(640.0, wa.Width - 36.0);
+            double maxH = Math.Max(460.0, wa.Height - 36.0);
+
+            outMinWidth = Math.Min(minWidth, maxW);
+            outMinHeight = Math.Min(minHeight, maxH);
+            outWidth = Math.Min(desiredWidth, maxW);
+            outHeight = Math.Min(desiredHeight, maxH);
+            outLeft = wa.Left + Math.Max(8.0, Math.Floor((wa.Width - outWidth) / 2.0));
+            outTop = wa.Top + Math.Max(8.0, Math.Floor((wa.Height - outHeight) / 2.0));
+        }
+
+        public static void FitWindowToWorkArea(Window win, double desiredWidth, double desiredHeight, double minWidth, double minHeight)
+        {
+            double w, h, left, top, mw, mh;
+            ComputeWorkAreaFit(SystemParameters.WorkArea, desiredWidth, desiredHeight, minWidth, minHeight, out w, out h, out left, out top, out mw, out mh);
+
+            win.MinWidth = mw;
+            win.MinHeight = mh;
+            win.Width = w;
+            win.Height = h;
+            win.WindowStartupLocation = WindowStartupLocation.Manual;
+            win.Left = left;
+            win.Top = top;
+
+            win.SourceInitialized += delegate
+            {
+                Rect curWa = SystemParameters.WorkArea;
+                double clampW = Math.Max(480.0, curWa.Width - 16.0);
+                double clampH = Math.Max(380.0, curWa.Height - 16.0);
+                if (win.Width > clampW) win.Width = clampW;
+                if (win.Height > clampH) win.Height = clampH;
+                if (win.Top < curWa.Top + 4.0) win.Top = curWa.Top + 4.0;
+                if (win.Left < curWa.Left + 4.0) win.Left = curWa.Left + 4.0;
+                if (win.Top + win.Height > curWa.Bottom - 4.0)
+                {
+                    win.Top = Math.Max(curWa.Top + 4.0, curWa.Bottom - win.Height - 4.0);
+                }
+                if (win.Left + win.Width > curWa.Right - 4.0)
+                {
+                    win.Left = Math.Max(curWa.Left + 4.0, curWa.Right - win.Width - 4.0);
+                }
+            };
+        }
+
         public static UIElement CreateIcon(IconKind kind, double size, Brush stroke)
         {
             Canvas c = new Canvas();

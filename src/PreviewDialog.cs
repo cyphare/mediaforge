@@ -18,11 +18,7 @@ namespace MediaForge
             _report = report;
 
             Title = "Sample Before / After Preview — " + report.SourceItem.FileName;
-            Width = 940;
-            Height = 660;
-            MinWidth = 760;
-            MinHeight = 520;
-            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            Theme.FitWindowToWorkArea(this, 900, 600, 660, 440);
             Background = Theme.Bg;
             Foreground = Theme.TextPrimary;
             FontFamily = new FontFamily("Segoe UI");

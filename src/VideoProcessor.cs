@@ -166,12 +166,60 @@ namespace MediaForge
             bool fitsResolutionCap = FitsVideoResolutionCap(dispW, dispH, settings.MaxVideoHeightPx);
             bool isAlreadyMp4 = string.Equals(srcExt, ".mp4", StringComparison.OrdinalIgnoreCase);
 
-            // 1. Skip if already MP4, compatible codec, fits resolution cap, and already under target size
+            // Never allow compression to inflate a video beyond its original byte size!
+            long maxAllowedBytes = (targetBytes > 0) ? Math.Min(targetBytes, origBytes) : origBytes;
+
+            string destDir = Path.GetDirectoryName(finalDestPath);
+            if (!string.IsNullOrEmpty(destDir) && !Directory.Exists(destDir))
+            {
+                Directory.CreateDirectory(destDir);
+            }
+
+            string tmpOut = Path.Combine(
+                destDir ?? Path.GetTempPath(),
+                "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".mediaforge.mp4");
+
+            bool replaceOrig = (!isSamplePreview && settings.OutputMode == OutputMode.ReplaceOriginals);
+
+            // 1. Skip or lossless metadata strip if already MP4, compatible codec, fits resolution cap, and under target size
             bool underTargetSize = (targetBytes > 0 && origBytes <= targetBytes);
             if (isAlreadyMp4 && codecCompatible && fitsResolutionCap && settings.SkipIfAlreadyUnderTarget
                 && (settings.Mode == CompressionMode.PerFileMaxSize || settings.Mode == CompressionMode.TotalBatchBudget)
-                && underTargetSize && !settings.StripMetadata)
+                && underTargetSize)
             {
+                try
+                {
+                    if (settings.StripMetadata && TryLosslessMp4MetadataStrip(sourcePath, tmpOut, ct))
+                    {
+                        long strippedLen = new FileInfo(tmpOut).Length;
+                        if (strippedLen > 0 && strippedLen <= origBytes)
+                        {
+                            if (onProgress != null) onProgress(1.0);
+                            BatchCoordinator.CommitTempFile(tmpOut, finalDestPath, sourcePath, settings, replaceOrig);
+
+                            ProcessResult strippedRes = new ProcessResult();
+                            strippedRes.Success = true;
+                            strippedRes.UsedLosslessRemux = true;
+                            strippedRes.SourcePath = sourcePath;
+                            strippedRes.OutputPath = finalDestPath;
+                            strippedRes.OriginalBytes = origBytes;
+                            strippedRes.OutputBytes = strippedLen;
+                            strippedRes.OriginalWidth = dispW;
+                            strippedRes.OriginalHeight = dispH;
+                            strippedRes.OutputWidth = dispW;
+                            strippedRes.OutputHeight = dispH;
+                            strippedRes.OutputExtension = ".mp4";
+                            strippedRes.FormatSummary = "MP4 (Lossless Metadata Strip)";
+                            return strippedRes;
+                        }
+                        if (File.Exists(tmpOut)) { try { File.Delete(tmpOut); } catch { } }
+                    }
+                }
+                finally
+                {
+                    if (File.Exists(tmpOut)) { try { File.Delete(tmpOut); } catch { } }
+                }
+
                 if (onProgress != null) onProgress(1.0);
                 if (!isSamplePreview && settings.OutputMode == OutputMode.SeparateFolder)
                 {
@@ -199,18 +247,6 @@ namespace MediaForge
                 return skipped;
             }
 
-            string destDir = Path.GetDirectoryName(finalDestPath);
-            if (!string.IsNullOrEmpty(destDir) && !Directory.Exists(destDir))
-            {
-                Directory.CreateDirectory(destDir);
-            }
-
-            string tmpOut = Path.Combine(
-                destDir ?? Path.GetTempPath(),
-                "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".mediaforge.mp4");
-
-            bool replaceOrig = (!isSamplePreview && settings.OutputMode == OutputMode.ReplaceOriginals);
-
             try
             {
                 // 2. Instant Lossless Remux when non-MP4 container already has compatible H.264/HEVC stream & meets target
@@ -235,7 +271,9 @@ namespace MediaForge
                     if (remuxRes.ExitCode == 0 && File.Exists(tmpOut))
                     {
                         long remuxLen = new FileInfo(tmpOut).Length;
-                        if (remuxLen > 0 && (targetBytes <= 0 || remuxLen <= (long)(targetBytes * 1.03)))
+                        long remuxMax = Math.Max(origBytes + 8192L, (long)(origBytes * 1.015));
+                        long remuxCeiling = (targetBytes > 0) ? Math.Min(targetBytes, remuxMax) : remuxMax;
+                        if (remuxLen > 0 && remuxLen <= remuxCeiling)
                         {
                             if (onProgress != null) onProgress(1.0);
                             BatchCoordinator.CommitTempFile(tmpOut, finalDestPath, sourcePath, settings, replaceOrig);
@@ -264,26 +302,19 @@ namespace MediaForge
                 int outW, outH;
                 ComputeCappedDimensions(dispW, dispH, settings.MaxVideoHeightPx, out outW, out outH);
 
-                long videoBps = 0;
-                long audioBps = probe.HasAudio ? 160000L : 0L;
+                double safeDur = Math.Max(0.25, probe.DurationSeconds > 0.1 ? probe.DurationSeconds : 1.0);
+                long capTotalBps = (long)((maxAllowedBytes * 8.0 * 0.93) / safeDur);
+                long capAudioBps = ComputeSmartAudioBps(probe.HasAudio, capTotalBps);
+                long capVideoBps = Math.Max(50000L, capTotalBps - capAudioBps);
+
+                long videoBps = capVideoBps;
+                long audioBps = probe.HasAudio ? Math.Min(160000L, capAudioBps) : 0L;
                 bool useTargetBitrate = (settings.Mode != CompressionMode.SmartQuality && targetBytes > 0 && probe.DurationSeconds > 0.1);
 
                 if (useTargetBitrate)
                 {
-                    double dur = Math.Max(0.25, probe.DurationSeconds);
-                    long totalBps = (long)((targetBytes * 8.0 * 0.94) / dur);
-
-                    if (!probe.HasAudio)
-                    {
-                        audioBps = 0;
-                    }
-                    else if (totalBps >= 1200000) audioBps = 160000;
-                    else if (totalBps >= 650000) audioBps = 128000;
-                    else if (totalBps >= 340000) audioBps = 96000;
-                    else if (totalBps >= 180000) audioBps = 64000;
-                    else audioBps = Math.Max(32000L, totalBps / 4);
-
-                    videoBps = Math.Max(60000L, totalBps - audioBps);
+                    audioBps = capAudioBps;
+                    videoBps = capVideoBps;
 
                     // Anti-inflation ceiling: never bloat low-motion or already-small clips just to fill a generous max cap
                     double safeFps = Math.Max(15.0, Math.Min(60.0, probe.Fps));
@@ -296,8 +327,8 @@ namespace MediaForge
                     bool isModernCompressed = (probe.VideoCodec == "h264" || probe.VideoCodec == "hevc" || probe.VideoCodec == "vp9" || probe.VideoCodec == "av1");
                     if (isModernCompressed)
                     {
-                        long origTotalBps = (long)((origBytes * 8.0) / dur);
-                        long maxAllowedBps = Math.Max(80000L, (long)(origTotalBps * 0.96) - audioBps);
+                        long origTotalBps = (long)((origBytes * 8.0) / safeDur);
+                        long maxAllowedBps = Math.Max(60000L, (long)(origTotalBps * 0.95) - audioBps);
                         if (videoBps > maxAllowedBps && origBytes <= targetBytes)
                         {
                             videoBps = maxAllowedBps;
@@ -352,43 +383,39 @@ namespace MediaForge
                     throw new InvalidOperationException("FFmpeg failed to encode video \"" + Path.GetFileName(sourcePath) + "\".");
                 }
 
-                // 5. Overshoot safeguard: if VBR spiked past targetBytes * 1.03, run one tightened CPU correction pass
+                // 5. Anti-inflation check FIRST for already-compatible MP4 sources (including lossless metadata strip!)
                 long actualLen = new FileInfo(tmpOut).Length;
-                if (useTargetBitrate && actualLen > (long)(targetBytes * 1.03))
-                {
-                    ct.ThrowIfCancellationRequested();
-                    double correctionRatio = (targetBytes * 0.92) / (double)actualLen;
-                    long correctedVideoBps = Math.Max(45000L, (long)(videoBps * correctionRatio));
-                    long correctedAudioBps = probe.HasAudio ? Math.Min(audioBps, Math.Max(32000L, (long)(audioBps * Math.Min(1.0, correctionRatio + 0.15)))) : 0L;
-
-                    string tmpFix = tmpOut + ".fix.mp4";
-                    try
-                    {
-                        bool fixOk = TryEncodeVideo(
-                            sourcePath, tmpFix, cpuFallback, wantHevc,
-                            outW, outH, dispW, dispH,
-                            true, correctedVideoBps, correctedAudioBps, probe.HasAudio,
-                            settings, probe.DurationSeconds, onProgress, ct);
-
-                        if (fixOk && File.Exists(tmpFix) && new FileInfo(tmpFix).Length > 0 && new FileInfo(tmpFix).Length < actualLen)
-                        {
-                            File.Delete(tmpOut);
-                            File.Move(tmpFix, tmpOut);
-                            actualLen = new FileInfo(tmpOut).Length;
-                            usedEncoder = cpuFallback;
-                        }
-                    }
-                    finally
-                    {
-                        if (File.Exists(tmpFix)) { try { File.Delete(tmpFix); } catch { } }
-                    }
-                }
-
-                // 6. Anti-inflation check when source was already compatible MP4 and target size wasn't violated
-                if (isAlreadyMp4 && codecCompatible && fitsResolutionCap && !settings.StripMetadata
+                if (isAlreadyMp4 && codecCompatible && fitsResolutionCap
                     && actualLen >= origBytes && (targetBytes <= 0 || origBytes <= targetBytes))
                 {
                     if (File.Exists(tmpOut)) { try { File.Delete(tmpOut); } catch { } }
+
+                    if (settings.StripMetadata && TryLosslessMp4MetadataStrip(sourcePath, tmpOut, ct))
+                    {
+                        long strippedLen = new FileInfo(tmpOut).Length;
+                        if (strippedLen > 0 && strippedLen <= origBytes)
+                        {
+                            if (onProgress != null) onProgress(1.0);
+                            BatchCoordinator.CommitTempFile(tmpOut, finalDestPath, sourcePath, settings, replaceOrig);
+
+                            ProcessResult strippedKeep = new ProcessResult();
+                            strippedKeep.Success = true;
+                            strippedKeep.UsedLosslessRemux = true;
+                            strippedKeep.SourcePath = sourcePath;
+                            strippedKeep.OutputPath = finalDestPath;
+                            strippedKeep.OriginalBytes = origBytes;
+                            strippedKeep.OutputBytes = strippedLen;
+                            strippedKeep.OriginalWidth = dispW;
+                            strippedKeep.OriginalHeight = dispH;
+                            strippedKeep.OutputWidth = dispW;
+                            strippedKeep.OutputHeight = dispH;
+                            strippedKeep.OutputExtension = ".mp4";
+                            strippedKeep.FormatSummary = "MP4 (Lossless Metadata Strip)";
+                            return strippedKeep;
+                        }
+                        if (File.Exists(tmpOut)) { try { File.Delete(tmpOut); } catch { } }
+                    }
+
                     if (onProgress != null) onProgress(1.0);
                     if (!isSamplePreview && settings.OutputMode == OutputMode.SeparateFolder)
                     {
@@ -416,6 +443,56 @@ namespace MediaForge
                     return kept;
                 }
 
+                // 6. Universal overshoot / zero-inflation safeguard (applies to ALL modes including SmartQuality & cross-format!)
+                double[] safetyFactors = new double[] { 0.88, 0.74, 0.58 };
+                for (int fixPass = 0; fixPass < safetyFactors.Length && actualLen > maxAllowedBytes; fixPass++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    long desiredBytes = (long)(maxAllowedBytes * safetyFactors[fixPass]);
+                    long desiredTotalBps = Math.Max(40000L, (long)((desiredBytes * 8.0) / safeDur));
+                    long fixAudioBps = probe.HasAudio
+                        ? (fixPass == 0 ? ComputeSmartAudioBps(true, desiredTotalBps) : Math.Min(48000L, Math.Max(32000L, desiredTotalBps / 4)))
+                        : 0L;
+                    long fixVideoBps = Math.Max(32000L, desiredTotalBps - fixAudioBps);
+
+                    // Scale by measured overshoot ratio if even tighter than estimated bitrate
+                    long ratioBasedBps = Math.Max(32000L, (long)(Math.Min(videoBps, desiredTotalBps) * ((double)desiredBytes / Math.Max(1L, actualLen))));
+                    if (ratioBasedBps < fixVideoBps) fixVideoBps = ratioBasedBps;
+
+                    int fixW = outW;
+                    int fixH = outH;
+                    if (fixPass > 0 && Math.Max(fixW, fixH) > 480)
+                    {
+                        fixW = MakeEven(Math.Max(240, (int)Math.Round(fixW * 0.75)));
+                        fixH = MakeEven(Math.Max(240, (int)Math.Round(fixH * 0.75)));
+                    }
+
+                    string tmpFix = tmpOut + ".fix" + fixPass + ".mp4";
+                    try
+                    {
+                        bool fixOk = TryEncodeVideo(
+                            sourcePath, tmpFix, cpuFallback, wantHevc,
+                            fixW, fixH, dispW, dispH,
+                            true, fixVideoBps, fixAudioBps, probe.HasAudio,
+                            settings, probe.DurationSeconds, onProgress, ct);
+
+                        if (fixOk && File.Exists(tmpFix) && new FileInfo(tmpFix).Length > 0 && new FileInfo(tmpFix).Length < actualLen)
+                        {
+                            File.Delete(tmpOut);
+                            File.Move(tmpFix, tmpOut);
+                            actualLen = new FileInfo(tmpOut).Length;
+                            videoBps = fixVideoBps;
+                            outW = fixW;
+                            outH = fixH;
+                            usedEncoder = cpuFallback;
+                        }
+                    }
+                    finally
+                    {
+                        if (File.Exists(tmpFix)) { try { File.Delete(tmpFix); } catch { } }
+                    }
+                }
+
                 if (onProgress != null) onProgress(1.0);
                 BatchCoordinator.CommitTempFile(tmpOut, finalDestPath, sourcePath, settings, replaceOrig);
 
@@ -440,6 +517,26 @@ namespace MediaForge
                     try { File.Delete(tmpOut); } catch { }
                 }
             }
+        }
+
+        private static long ComputeSmartAudioBps(bool hasAudio, long totalBps)
+        {
+            if (!hasAudio) return 0L;
+            if (totalBps >= 1200000L) return 160000L;
+            if (totalBps >= 650000L) return 128000L;
+            if (totalBps >= 340000L) return 96000L;
+            if (totalBps >= 180000L) return 64000L;
+            return Math.Max(32000L, totalBps / 4);
+        }
+
+        private static bool TryLosslessMp4MetadataStrip(string sourcePath, string tmpOut, CancellationToken ct)
+        {
+            string args = string.Format(
+                "-y -hide_banner -loglevel error -i \"{0}\" -map 0:v:0 -map 0:a:0? -c copy -map_metadata -1 -movflags +faststart \"{1}\"",
+                sourcePath, tmpOut);
+            FfmpegRunResult r = FfmpegRuntime.RunFfmpeg(args, null, ct, 0);
+            if (r.WasCancelled) ct.ThrowIfCancellationRequested();
+            return r.ExitCode == 0 && File.Exists(tmpOut) && new FileInfo(tmpOut).Length > 0;
         }
 
         public static string ExtractPreviewFramePng(string videoPath, string outPngPath, double durationSeconds, CancellationToken ct)

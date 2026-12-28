@@ -127,40 +127,53 @@ namespace MediaForge
                         ? string.Equals(srcExt, ".png", StringComparison.OrdinalIgnoreCase)
                         : (string.Equals(srcExt, ".jpg", StringComparison.OrdinalIgnoreCase) || string.Equals(srcExt, ".jpeg", StringComparison.OrdinalIgnoreCase));
 
+                    bool canUseLosslessOriginal = sourceExtMatchesTarget && !didResize && exifOrientation <= 1;
+                    byte[] losslessOriginal = canUseLosslessOriginal
+                        ? PrepareLosslessOriginalBytes(srcRawBytes, hasTransparency, settings.StripMetadata)
+                        : null;
+
                     bool canSkipBySize = settings.SkipIfAlreadyUnderTarget
                         && (settings.Mode == CompressionMode.PerFileMaxSize || settings.Mode == CompressionMode.TotalBatchBudget)
                         && targetBytes > 0
                         && origBytes <= targetBytes;
 
-                    if (canSkipBySize && sourceExtMatchesTarget && !didResize && exifOrientation <= 1 && !settings.StripMetadata)
+                    if (canSkipBySize && canUseLosslessOriginal && losslessOriginal != null)
                     {
-                        if (!isSamplePreview && settings.OutputMode == OutputMode.SeparateFolder)
+                        bool strippedAnything = settings.StripMetadata && losslessOriginal.Length < srcRawBytes.Length;
+                        bool replaceSkipOrig = (!isSamplePreview && settings.OutputMode == OutputMode.ReplaceOriginals);
+                        bool shouldWrite = isSamplePreview
+                            || settings.OutputMode == OutputMode.SeparateFolder
+                            || strippedAnything;
+
+                        if (shouldWrite)
                         {
-                            WriteFileAtomicAndTimestamps(finalDestPath, srcRawBytes, sourcePath, settings, false);
-                        }
-                        else if (isSamplePreview)
-                        {
-                            WriteFileAtomicAndTimestamps(finalDestPath, srcRawBytes, sourcePath, settings, false);
+                            WriteFileAtomicAndTimestamps(finalDestPath, losslessOriginal, sourcePath, settings, replaceSkipOrig);
                         }
 
                         ProcessResult skipped = new ProcessResult();
                         skipped.Success = true;
-                        skipped.Skipped = true;
-                        skipped.SkipReason = "Already optimal & under target";
+                        skipped.Skipped = !strippedAnything;
+                        skipped.SkipReason = strippedAnything ? null : "Already optimal & under target";
                         skipped.SourcePath = sourcePath;
-                        skipped.OutputPath = (settings.OutputMode == OutputMode.SeparateFolder || isSamplePreview) ? finalDestPath : sourcePath;
+                        skipped.OutputPath = shouldWrite ? finalDestPath : sourcePath;
                         skipped.OriginalBytes = origBytes;
-                        skipped.OutputBytes = origBytes;
+                        skipped.OutputBytes = losslessOriginal.Length;
                         skipped.OriginalWidth = origW;
                         skipped.OriginalHeight = origH;
                         skipped.OutputWidth = origW;
                         skipped.OutputHeight = origH;
                         skipped.OutputExtension = targetExt;
-                        skipped.FormatSummary = routingLabel + " (Copied/Skipped)";
+                        skipped.FormatSummary = strippedAnything
+                            ? (routingLabel + " • Lossless Metadata Strip")
+                            : (routingLabel + " (Copied/Skipped)");
                         return skipped;
                     }
 
                     // 5. Encode & Compress according to target format and compression mode
+                    // Never allow compression to inflate a file beyond its original byte size!
+                    long maxAllowedBytes = (targetBytes > 0) ? Math.Min(targetBytes, origBytes) : origBytes;
+                    long encodeBudget = (settings.Mode == CompressionMode.SmartQuality) ? 0L : maxAllowedBytes;
+
                     byte[] encodedBytes;
                     int outW = workBmp.Width;
                     int outH = workBmp.Height;
@@ -169,34 +182,50 @@ namespace MediaForge
                     if (!hasTransparency)
                     {
                         encodedBytes = EncodeJpegToTarget(
-                            workBmp, targetBytes, settings, preservedProps,
+                            workBmp, encodeBudget, settings, preservedProps,
                             out outW, out outH, out detailNote, ct);
 
-                        // Anti-inflation safeguard for already-JPEG sources when no transform/strip was requested
-                        if (sourceExtMatchesTarget && !didResize && exifOrientation <= 1 && !settings.StripMetadata
-                            && encodedBytes.Length >= srcRawBytes.Length
-                            && (targetBytes <= 0 || srcRawBytes.Length <= targetBytes))
+                        if (losslessOriginal != null
+                            && losslessOriginal.Length <= maxAllowedBytes
+                            && encodedBytes.Length >= losslessOriginal.Length)
                         {
-                            encodedBytes = srcRawBytes;
+                            encodedBytes = losslessOriginal;
                             outW = origW;
                             outH = origH;
-                            detailNote = "Kept compact original JPG";
+                            detailNote = (losslessOriginal.Length < srcRawBytes.Length)
+                                ? "Lossless Metadata Strip"
+                                : "Kept compact original JPG";
+                        }
+                        else if (encodedBytes.Length > maxAllowedBytes)
+                        {
+                            // Cross-format (e.g. tight WebP -> JPG) or rotated/resized photo exceeded original size -> cap cleanly at <= maxAllowedBytes
+                            encodedBytes = EncodeJpegToTarget(
+                                workBmp, maxAllowedBytes, settings, preservedProps,
+                                out outW, out outH, out detailNote, ct);
                         }
                     }
                     else
                     {
                         encodedBytes = EncodeTransparentPngToTarget(
-                            workBmp, targetBytes, settings,
+                            workBmp, encodeBudget, settings,
                             out outW, out outH, out detailNote, ct);
 
-                        if (sourceExtMatchesTarget && !didResize && exifOrientation <= 1 && !settings.StripMetadata
-                            && encodedBytes.Length >= srcRawBytes.Length
-                            && (targetBytes <= 0 || srcRawBytes.Length <= targetBytes))
+                        if (losslessOriginal != null
+                            && losslessOriginal.Length <= maxAllowedBytes
+                            && encodedBytes.Length >= losslessOriginal.Length)
                         {
-                            encodedBytes = srcRawBytes;
+                            encodedBytes = losslessOriginal;
                             outW = origW;
                             outH = origH;
-                            detailNote = "Kept compact original PNG";
+                            detailNote = (losslessOriginal.Length < srcRawBytes.Length)
+                                ? "Lossless Metadata Strip"
+                                : "Kept compact original PNG";
+                        }
+                        else if (encodedBytes.Length > maxAllowedBytes)
+                        {
+                            encodedBytes = EncodeTransparentPngToTarget(
+                                workBmp, maxAllowedBytes, settings,
+                                out outW, out outH, out detailNote, ct);
                         }
                     }
 
@@ -245,7 +274,7 @@ namespace MediaForge
                 finalW = rgb24.Width;
                 finalH = rgb24.Height;
 
-                if (settings.Mode == CompressionMode.SmartQuality || targetBytes <= 0)
+                if (targetBytes <= 0)
                 {
                     int q = settings.QualityPreset == QualityPreset.VisuallyLossless ? 88
                         : (settings.QualityPreset == QualityPreset.Balanced ? 80 : 72);
@@ -395,7 +424,7 @@ namespace MediaForge
 
             byte[] lossless = EncodeLosslessPngBytes(srcArgb);
 
-            if (settings.Mode == CompressionMode.SmartQuality || targetBytes <= 0)
+            if (targetBytes <= 0)
             {
                 if (settings.QualityPreset == QualityPreset.VisuallyLossless)
                 {
@@ -762,6 +791,132 @@ namespace MediaForge
                 {
                     try { File.Delete(tmpPath); } catch { }
                 }
+            }
+        }
+
+        private static byte[] PrepareLosslessOriginalBytes(byte[] srcRawBytes, bool hasTransparency, bool stripMetadata)
+        {
+            if (srcRawBytes == null || srcRawBytes.Length == 0) return null;
+            if (!stripMetadata) return srcRawBytes;
+            return hasTransparency
+                ? StripPngMetadataLossless(srcRawBytes)
+                : StripJpegMetadataLossless(srcRawBytes);
+        }
+
+        public static byte[] StripJpegMetadataLossless(byte[] jpegBytes)
+        {
+            if (jpegBytes == null || jpegBytes.Length < 4 || jpegBytes[0] != 0xFF || jpegBytes[1] != 0xD8)
+            {
+                return null;
+            }
+            try
+            {
+                using (MemoryStream ms = new MemoryStream(jpegBytes.Length))
+                {
+                    ms.WriteByte(0xFF);
+                    ms.WriteByte(0xD8);
+                    int pos = 2;
+                    int len = jpegBytes.Length;
+
+                    while (pos < len)
+                    {
+                        if (jpegBytes[pos] != 0xFF) return null;
+                        int markerStart = pos;
+                        while (pos < len && jpegBytes[pos] == 0xFF) pos++;
+                        if (pos >= len) return null;
+
+                        byte marker = jpegBytes[pos++];
+                        if (marker == 0xD9) // EOI
+                        {
+                            ms.WriteByte(0xFF);
+                            ms.WriteByte(0xD9);
+                            return ms.ToArray();
+                        }
+                        if (marker == 0xDA) // SOS -> copy remainder of entropy-coded image verbatim
+                        {
+                            ms.Write(jpegBytes, markerStart, len - markerStart);
+                            return ms.ToArray();
+                        }
+                        if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD8))
+                        {
+                            ms.WriteByte(0xFF);
+                            ms.WriteByte(marker);
+                            continue;
+                        }
+
+                        if (pos + 2 > len) return null;
+                        int segLen = (jpegBytes[pos] << 8) | jpegBytes[pos + 1];
+                        if (segLen < 2 || pos + segLen > len) return null;
+
+                        // Drop EXIF/GPS/XMP (APP1=0xE1), PictureInfo (APP12=0xEC), IPTC (APP13=0xED), Comment (COM=0xFE)
+                        bool drop = (marker == 0xE1 || marker == 0xEC || marker == 0xED || marker == 0xFE);
+                        if (!drop)
+                        {
+                            ms.WriteByte(0xFF);
+                            ms.WriteByte(marker);
+                            ms.Write(jpegBytes, pos, segLen);
+                        }
+                        pos += segLen;
+                    }
+                    return ms.ToArray();
+                }
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public static byte[] StripPngMetadataLossless(byte[] pngBytes)
+        {
+            if (pngBytes == null || pngBytes.Length < 33) return null;
+            byte[] sig = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 };
+            for (int i = 0; i < 8; i++)
+            {
+                if (pngBytes[i] != sig[i]) return null;
+            }
+            try
+            {
+                using (MemoryStream ms = new MemoryStream(pngBytes.Length))
+                {
+                    ms.Write(pngBytes, 0, 8);
+                    int pos = 8;
+                    int len = pngBytes.Length;
+
+                    while (pos + 12 <= len)
+                    {
+                        uint dataLen = ((uint)pngBytes[pos] << 24)
+                            | ((uint)pngBytes[pos + 1] << 16)
+                            | ((uint)pngBytes[pos + 2] << 8)
+                            | pngBytes[pos + 3];
+                        if (dataLen > (uint)(len - pos - 12)) return null;
+
+                        string type = new string(new char[]
+                        {
+                            (char)pngBytes[pos + 4],
+                            (char)pngBytes[pos + 5],
+                            (char)pngBytes[pos + 6],
+                            (char)pngBytes[pos + 7]
+                        });
+
+                        int totalChunk = 12 + (int)dataLen;
+                        bool drop = (type == "eXIf" || type == "tEXt" || type == "zTXt" || type == "iTXt" || type == "tIME");
+                        if (!drop)
+                        {
+                            ms.Write(pngBytes, pos, totalChunk);
+                        }
+                        pos += totalChunk;
+                        if (type == "IEND")
+                        {
+                            return ms.ToArray();
+                        }
+                    }
+                    return null;
+                }
+            }
+            catch
+            {
+                return null;
             }
         }
 

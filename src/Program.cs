@@ -61,7 +61,7 @@ namespace MediaForge
                 mainWin.PopulateShowcaseDemoState();
                 UIElement mainContent = mainWin.Content as UIElement;
                 mainWin.Content = null;
-                RenderElementToPng(mainContent, 1280, 800, Path.Combine(shotsDir, "studio-main.png"));
+                RenderElementToPng(mainContent, 1180, 680, Path.Combine(shotsDir, "studio-main.png"));
 
                 // 2. Capture Before / After Sample Preview Dialog on a realistic transparent RGBA logo badge
                 string tempDir = Path.Combine(Path.GetTempPath(), "MediaForge_DocShot_" + Guid.NewGuid().ToString("N").Substring(0, 6));
@@ -86,7 +86,7 @@ namespace MediaForge
                         PreviewDialog prevDlg = new PreviewDialog(report);
                         UIElement prevContent = prevDlg.Content as UIElement;
                         prevDlg.Content = null;
-                        RenderElementToPng(prevContent, 940, 640, Path.Combine(shotsDir, "sample-preview.png"));
+                        RenderElementToPng(prevContent, 900, 600, Path.Combine(shotsDir, "sample-preview.png"));
                     }
                     finally
                     {

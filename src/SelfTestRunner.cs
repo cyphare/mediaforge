@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
 using System.Text;
 using System.Threading;
+using System.Windows;
 
 namespace MediaForge
 {
@@ -25,7 +26,7 @@ namespace MediaForge
                 Assert(File.Exists(ffPath) && new FileInfo(ffPath).Length > 1024 * 1024, "Extracted ffmpeg.exe missing or empty");
                 GpuCapabilities caps = FfmpegRuntime.ProbeCapabilities();
                 Assert(caps.AvailableH264Encoders.Contains("libx264"), "libx264 must be available");
-                report.Add(string.Format("PASS [1/7] Offline FFmpeg extraction + GPU probe ({0})", caps.FriendlySummary));
+                report.Add(string.Format("PASS [1/8] Offline FFmpeg extraction + GPU probe ({0})", caps.FriendlySummary));
 
                 // TEST 2: Pixel-Level Alpha Routing (Opaque BMP, Opaque WebP, Fake-Alpha PNG, Noise PNG, Real Semi-Transparent PNG & WebP)
                 string t2In = Path.Combine(workDir, "t2_in");
@@ -87,7 +88,7 @@ namespace MediaForge
                 Assert(rRealWebp.OutputExtension == ".png", "Real semi-transparent WebP must convert to .png");
                 VerifyAlphaDistribution(rRealWebp.OutputPath, "real_alpha_webp output");
 
-                report.Add("PASS [2/7] Pixel-level alpha routing verified (BMP/WebP/fake-RGBA -> JPG; strict/tolerance toggle; semi-transparent PNG/WebP -> PNG with 8-bit alpha)");
+                report.Add("PASS [2/8] Pixel-level alpha routing verified (BMP/WebP/fake-RGBA -> JPG; strict/tolerance toggle; semi-transparent PNG/WebP -> PNG with 8-bit alpha)");
 
                 // TEST 3: EXIF Orientation Auto-Rotate & Timestamp Preservation
                 string t3In = Path.Combine(workDir, "t3_in");
@@ -112,7 +113,7 @@ namespace MediaForge
                 Assert(rExif.OutputWidth == 200 && rExif.OutputHeight == 400, string.Format("EXIF 6 rotation expected 200x400, got {0}x{1}", rExif.OutputWidth, rExif.OutputHeight));
                 DateTime outTimeUtc = File.GetLastWriteTimeUtc(rExif.OutputPath);
                 Assert(Math.Abs((outTimeUtc - targetUtc).TotalSeconds) < 2.5, "Original LastWriteTimeUtc was not preserved");
-                report.Add("PASS [3/7] EXIF orientation auto-rotation (400x200 -> 200x400 upright) + original timestamp preservation verified");
+                report.Add("PASS [3/8] EXIF orientation auto-rotation (400x200 -> 200x400 upright) + original timestamp preservation verified");
 
                 // TEST 4: Photo & Transparent PNG Target-Size Compression + GDI+/FFmpeg Round-Trip Validation
                 string t4In = Path.Combine(workDir, "t4_in");
@@ -146,7 +147,7 @@ namespace MediaForge
 
                 report.Add(string.Format(
                     CultureInfo.InvariantCulture,
-                    "PASS [4/7] Target-size photo compression verified (JPG {0} -> {1}; 8-bit Alpha PNG {2} -> {3}, GDI+ & FFmpeg round-trip OK)",
+                    "PASS [4/8] Target-size photo compression verified (JPG {0} -> {1}; 8-bit Alpha PNG {2} -> {3}, GDI+ & FFmpeg round-trip OK)",
                     QueueItem.FormatBytes(rBigPhoto.OriginalBytes), QueueItem.FormatBytes(rBigPhoto.OutputBytes),
                     QueueItem.FormatBytes(rBigAlpha.OriginalBytes), QueueItem.FormatBytes(rBigAlpha.OutputBytes)));
 
@@ -204,7 +205,7 @@ namespace MediaForge
 
                 report.Add(string.Format(
                     CultureInfo.InvariantCulture,
-                    "PASS [5/7] Video engine verified (MKV lossless remux OK; AVI {0} -> MP4 H.264 {1} [{2}]; HEVC MP4 {3} OK)",
+                    "PASS [5/8] Video engine verified (MKV lossless remux OK; AVI {0} -> MP4 H.264 {1} [{2}]; HEVC MP4 {3} OK)",
                     QueueItem.FormatBytes(rVidComp.OriginalBytes), QueueItem.FormatBytes(rVidComp.OutputBytes),
                     rVidComp.FormatSummary, QueueItem.FormatBytes(rHevc.OutputBytes)));
 
@@ -244,7 +245,7 @@ namespace MediaForge
 
                 report.Add(string.Format(
                     CultureInfo.InvariantCulture,
-                    "PASS [6/7] Nested subfolder mirroring + Total Batch Budget ({0} -> {1} <= {2}) + Crash-Safe Resume (3/3 skipped) verified",
+                    "PASS [6/8] Nested subfolder mirroring + Total Batch Budget ({0} -> {1} <= {2}) + Crash-Safe Resume (3/3 skipped) verified",
                     QueueItem.FormatBytes(sum1.TotalOriginalBytes), QueueItem.FormatBytes(sum1.TotalOutputBytes), QueueItem.FormatBytes(totalBudget)));
 
                 // TEST 7: Sample Preview Engine (Photo + Video)
@@ -259,7 +260,97 @@ namespace MediaForge
                 Assert(prevVideo != null && prevVideo.Result.Success && File.Exists(prevVideo.BeforeVisualPath) && File.Exists(prevVideo.AfterVisualPath), "Video Sample Preview frames failed");
                 try { Directory.Delete(prevVideo.TempDir, true); } catch { }
 
-                report.Add("PASS [7/7] Sample Before/After Preview engine verified for both photos and videos");
+                report.Add("PASS [7/8] Sample Before/After Preview engine verified for both photos and videos");
+
+                // TEST 8: Zero File-Size Inflation Guarantee (Photos & Videos across SmartQuality + StripMetadata) & WorkArea Window Bounds
+                string t8In = Path.Combine(workDir, "t8_in");
+                string t8Out = Path.Combine(workDir, "t8_out");
+                Directory.CreateDirectory(t8In);
+                Directory.CreateDirectory(t8Out);
+
+                // 8a. Pre-compressed WhatsApp-style Q70 JPEG with EXIF tag tested under SmartQuality High (Q88) + StripMetadata ON
+                string waJpg = Path.Combine(t8In, "IMG-20250818-WA0035.jpg");
+                CreatePreCompressedExifJpeg(waJpg, 800, 600, 70);
+
+                // 8b. Tightly compressed Q55 WebP converted to JPG under SmartQuality High (Q88)
+                string tightWebp = Path.Combine(t8In, "tight_photo.webp");
+                RunTestFfmpeg(string.Format("-y -hide_banner -loglevel error -i \"{0}\" -c:v libwebp -quality 55 \"{1}\"", waJpg, tightWebp));
+                Assert(File.Exists(tightWebp), "Failed creating tight_photo.webp");
+
+                // 8c. Compact CRF-31 MP4 + compact VP9 WebM tested under SmartQuality High + StripMetadata ON
+                string tightMp4 = Path.Combine(t8In, "tight_clip.mp4");
+                RunTestFfmpeg(string.Format(
+                    "-y -hide_banner -loglevel error -f lavfi -i \"testsrc2=size=640x360:rate=24:duration=2\" -f lavfi -i \"sine=frequency=520:duration=2\" -pix_fmt yuv420p -c:v libx264 -preset fast -crf 31 -c:a aac -b:a 64k \"{0}\"",
+                    tightMp4));
+                Assert(File.Exists(tightMp4), "Failed creating tight_clip.mp4");
+
+                string tightWebm = Path.Combine(t8In, "tight_clip.webm");
+                RunTestFfmpeg(string.Format(
+                    "-y -hide_banner -loglevel error -f lavfi -i \"testsrc2=size=640x360:rate=24:duration=2\" -f lavfi -i \"sine=frequency=520:duration=2\" -c:v libvpx -b:v 220k -c:a libopus -b:a 48k \"{0}\"",
+                    tightWebm));
+                Assert(File.Exists(tightWebm), "Failed creating tight_clip.webm");
+
+                BatchSettings s8 = new BatchSettings();
+                s8.Mode = CompressionMode.SmartQuality;
+                s8.QualityPreset = QualityPreset.VisuallyLossless; // Q88 / CRF 20 — highest quality preset!
+                s8.StripMetadata = true;
+                s8.OutputMode = OutputMode.SeparateFolder;
+                s8.OutputRootFolder = t8Out;
+                BatchCoordinator.ResetPathReservations();
+
+                ProcessResult rWa = PhotoProcessor.ProcessPhoto(waJpg, t8Out, "IMG-20250818-WA0035", 0, s8, false, CancellationToken.None);
+                Assert(rWa.Success && rWa.OutputBytes < rWa.OriginalBytes,
+                    string.Format("WhatsApp-style JPG inflated or did not strip EXIF under Quality High + StripMetadata: {0} -> {1}", rWa.OriginalBytes, rWa.OutputBytes));
+                using (Image verifyWa = Image.FromFile(rWa.OutputPath))
+                {
+                    Assert(verifyWa.Width == 800 && verifyWa.Height == 600, "Losslessly stripped JPG dimensions invalid");
+                    int[] propIds = verifyWa.PropertyIdList;
+                    bool stillHasInjectedExif = false;
+                    if (propIds != null)
+                    {
+                        for (int pIdx = 0; pIdx < propIds.Length; pIdx++)
+                        {
+                            if (propIds[pIdx] == 0x010E) { stillHasInjectedExif = true; break; }
+                        }
+                    }
+                    Assert(!stillHasInjectedExif, "Lossless JPEG metadata strip left injected EXIF 0x010E tag behind");
+                }
+
+                ProcessResult rTightWebp = PhotoProcessor.ProcessPhoto(tightWebp, t8Out, "tight_photo", 0, s8, false, CancellationToken.None);
+                Assert(rTightWebp.Success && rTightWebp.OutputExtension == ".jpg" && rTightWebp.OutputBytes <= rTightWebp.OriginalBytes,
+                    string.Format("Tight WebP -> JPG inflated: {0} -> {1}", rTightWebp.OriginalBytes, rTightWebp.OutputBytes));
+
+                ProcessResult rTightMp4 = VideoProcessor.ProcessVideo(tightMp4, t8Out, "tight_clip_mp4", 0, s8, false, null, CancellationToken.None);
+                Assert(rTightMp4.Success && rTightMp4.OutputBytes <= rTightMp4.OriginalBytes,
+                    string.Format("Compact MP4 inflated under Quality High + StripMetadata: {0} -> {1}", rTightMp4.OriginalBytes, rTightMp4.OutputBytes));
+
+                ProcessResult rTightWebm = VideoProcessor.ProcessVideo(tightWebm, t8Out, "tight_clip_webm", 0, s8, false, null, CancellationToken.None);
+                Assert(rTightWebm.Success && rTightWebm.OutputBytes <= rTightWebm.OriginalBytes,
+                    string.Format("Compact WebM -> MP4 inflated under Quality High: {0} -> {1}", rTightWebm.OriginalBytes, rTightWebm.OutputBytes));
+
+                // 8d. Verify WorkArea window sizing never exceeds screen work area so titlebar stays draggable (headless-safe!)
+                Rect wa = SystemParameters.WorkArea;
+                Rect[] testWorkAreas = new Rect[] { new Rect(0, 0, 1366, 728), new Rect(0, 0, 1024, 560), wa };
+                for (int wIdx = 0; wIdx < testWorkAreas.Length; wIdx++)
+                {
+                    Rect curWa = testWorkAreas[wIdx];
+                    if (curWa.Width < 640 || curWa.Height < 460) continue;
+                    double fw, fh, fl, ft, fmw, fmh;
+                    Theme.ComputeWorkAreaFit(curWa, 1180, 680, 880, 520, out fw, out fh, out fl, out ft, out fmw, out fmh);
+                    Assert(fw <= curWa.Width - 16.0 && fh <= curWa.Height - 16.0,
+                        string.Format("Window ({0}x{1}) exceeded WorkArea ({2}x{3})", fw, fh, curWa.Width, curWa.Height));
+                    Assert(ft >= curWa.Top + 8.0 && fl >= curWa.Left + 8.0,
+                        string.Format("Window origin ({0},{1}) started off-screen above WorkArea ({2},{3})", fl, ft, curWa.Left, curWa.Top));
+                }
+
+                report.Add(string.Format(
+                    CultureInfo.InvariantCulture,
+                    "PASS [8/8] Zero-inflation guarantee & WorkArea clamp verified (WA JPG {0}->{1}; WebP {2}->{3}; MP4 {4}->{5}; WebM {6}->{7}; WorkArea {8:0}x{9:0})",
+                    QueueItem.FormatBytes(rWa.OriginalBytes), QueueItem.FormatBytes(rWa.OutputBytes),
+                    QueueItem.FormatBytes(rTightWebp.OriginalBytes), QueueItem.FormatBytes(rTightWebp.OutputBytes),
+                    QueueItem.FormatBytes(rTightMp4.OriginalBytes), QueueItem.FormatBytes(rTightMp4.OutputBytes),
+                    QueueItem.FormatBytes(rTightWebm.OriginalBytes), QueueItem.FormatBytes(rTightWebm.OutputBytes),
+                    wa.Width, wa.Height));
 
                 File.WriteAllLines(Path.Combine(workDir, "selftest-report.txt"), report.ToArray(), Encoding.UTF8);
                 return 0;
@@ -472,6 +563,62 @@ namespace MediaForge
                 pi.Value = BitConverter.GetBytes(orientationTag);
                 bmp.SetPropertyItem(pi);
                 bmp.Save(path, ImageFormat.Jpeg);
+            }
+        }
+
+        private static void CreatePreCompressedExifJpeg(string path, int w, int h, long jpegQuality)
+        {
+            using (Bitmap bmp = new Bitmap(w, h, PixelFormat.Format24bppRgb))
+            {
+                Random rng = new Random(77);
+                BitmapData bd = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
+                try
+                {
+                    byte[] row = new byte[bd.Stride];
+                    for (int y = 0; y < h; y++)
+                    {
+                        for (int x = 0; x < w; x++)
+                        {
+                            int n = rng.Next(-22, 23);
+                            int r = Math.Max(0, Math.Min(255, ((x * 255) / w) + n + (int)(Math.Sin(x * 0.08) * 30)));
+                            int g = Math.Max(0, Math.Min(255, ((y * 255) / h) + n + (int)(Math.Cos(y * 0.07) * 30)));
+                            int b = Math.Max(0, Math.Min(255, 110 + n));
+                            row[x * 3] = (byte)b;
+                            row[x * 3 + 1] = (byte)g;
+                            row[x * 3 + 2] = (byte)r;
+                        }
+                        Marshal.Copy(row, 0, IntPtr.Add(bd.Scan0, y * bd.Stride), row.Length);
+                    }
+                }
+                finally
+                {
+                    bmp.UnlockBits(bd);
+                }
+
+                // Inject an EXIF ImageDescription (0x010E) tag so we also verify lossless APP1 metadata stripping
+                PropertyItem desc = (PropertyItem)FormatterServices.GetUninitializedObject(typeof(PropertyItem));
+                desc.Id = 0x010E;
+                desc.Type = 2; // ASCII
+                byte[] txt = Encoding.ASCII.GetBytes("MediaForge EXIF Strip Verification Payload 1234567890\0");
+                desc.Len = txt.Length;
+                desc.Value = txt;
+                bmp.SetPropertyItem(desc);
+
+                ImageCodecInfo jpgCodec = null;
+                ImageCodecInfo[] encoders = ImageCodecInfo.GetImageEncoders();
+                for (int i = 0; i < encoders.Length; i++)
+                {
+                    if (string.Equals(encoders[i].MimeType, "image/jpeg", StringComparison.OrdinalIgnoreCase))
+                    {
+                        jpgCodec = encoders[i];
+                        break;
+                    }
+                }
+                using (EncoderParameters ep = new EncoderParameters(1))
+                {
+                    ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, jpegQuality);
+                    bmp.Save(path, jpgCodec, ep);
+                }
             }
         }
     }
