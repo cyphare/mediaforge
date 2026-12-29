@@ -2,6 +2,15 @@
 
 All notable changes to **MediaForge** are documented in this file.
 
+## [1.1.0] - 2026-12-29
+
+### Added — Android APK (`MediaForge-arm64.apk` & `MediaForge-universal.apk`)
+- **Full Desktop Feature Parity on Android (Android 8.0+ / API 26+):** Pixel-accurate 32-bit BGRA alpha routing (opaque → `.jpg` with optional `α ≥ 253` cleanup; real transparency → `.png`), pure-Kotlin 8-bit Alpha PNG Quantizer (`PLTE` + full 8-bit `tRNS`) with premultiplied-alpha resizing, all 4 target compression modes (`%`, Per-File Max Size, Total Batch Budget with slack recycling, Smart Visual Quality), zero-inflation lossless JPEG/PNG/MP4 metadata stripping, and Crash-Safe Resume.
+- **Hybrid Hardware GPU (`MediaCodec`) + Offline FFmpeg Video Engine:** Uses hardware `MediaCodec` + EGL 1.4 / OpenGL ES 2.0 `SurfaceTexture` surface-to-surface GPU transcoding (H.264 & H.265/HEVC) for fast, cool battery performance, paired with bundled offline FFmpeg for instant lossless `.mkv`/`.mov` remuxing (`-c:v copy`) and universal `.avi`/`.flv`/`.wmv` format fallback.
+- **Mobile Storage, Share-Sheet & Foreground Service:** Pick from Gallery Multi-Select, Files, Entire Folder Trees (fast `DocumentsContract` cursor scanning mirroring nested subfolders), or Android Share-Sheet (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`). Outputs publish directly to `Pictures/MediaForge` & `Movies/MediaForge` (Gallery-visible), `Download/MediaForge`, or any chosen SAF folder. Runs reliably in the background via `BatchForegroundService` with live progress, Pause/Resume, and Cancel notification controls.
+- **Pinch-to-Zoom Sample Before/After Preview:** Interactive comparison dialog over a checkerboard transparency canvas with batch size & ETA projection.
+- **Strict OS-Enforced Offline Privacy:** Declares zero `INTERNET` and zero `ACCESS_NETWORK_STATE` permissions (`tools:node="remove"`), verified automatically in CI via `aapt2 dump permissions`.
+
 ## [1.0.1] - 2026-12-28
 
 ### Fixed

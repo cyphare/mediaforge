@@ -12,15 +12,15 @@ permissions:
   contents: write
 
 jobs:
-  build:
-    name: Build & End-to-End Self-Test (Windows x64)
+  windows-build:
+    name: Windows Build & 8-Part Self-Test (x64)
     runs-on: windows-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build MediaForge.exe & run 7-part standalone self-test
+      - name: Build MediaForge.exe & run standalone self-test
         shell: pwsh
         run: |
           powershell -ExecutionPolicy Bypass -File .\build.ps1 -HeadlessCI
@@ -33,7 +33,7 @@ jobs:
           "$hash  MediaForge.exe" | Set-Content -Path .\build\SHA256SUMS.txt -Encoding ASCII
           Get-Content .\build\SHA256SUMS.txt
 
-      - name: Upload build artifact
+      - name: Upload Windows build artifact
         uses: actions/upload-artifact@v4
         with:
           name: MediaForge-windows-x64
@@ -42,18 +42,44 @@ jobs:
             build/SHA256SUMS.txt
           retention-days: 30
 
-      - name: Publish GitHub Release on tag (if not already published)
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  android-build:
+    name: Android Unit Tests & arm64 Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run JVM unit tests & assemble arm64 release APK
+        working-directory: android
         run: |
-          $tag = "${{ github.ref_name }}"
-          gh release view $tag *> $null
-          if ($LASTEXITCODE -ne 0) {
-            gh release create $tag .\MediaForge.exe .\build\SHA256SUMS.txt `
-              --title "MediaForge $tag" `
-              --generate-notes
-          } else {
-            Write-Host "Release $tag already exists — preserving existing release assets."
-          }
+          chmod +x ./gradlew
+          ./gradlew :app:testDebugUnitTest -PabiFilter=arm64-v8a :app:assembleRelease --stacktrace
+
+      - name: Verify zero INTERNET permission in built APK
+        run: |
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
+          PERMS=$("$AAPT2" dump permissions "$APK")
+          echo "$PERMS"
+          if echo "$PERMS" | grep -Eq "android\.permission\.INTERNET|ACCESS_NETWORK_STATE"; then
+            echo "ERROR: Unexpected network permission found in APK!"
+            exit 1
+          fi
+          echo "PASS: Zero INTERNET / ACCESS_NETWORK_STATE permissions verified"
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MediaForge-android-arm64
+          path: android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 30

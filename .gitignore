@@ -1,18 +1,32 @@
 # Compiled binaries & release checksums (shipped via GitHub Releases)
 MediaForge.exe
 MediaForge-*.exe
+MediaForge-*.apk
 SHA256SUMS.txt
 *.exe
+*.apk
+*.aab
 *.dll
 *.zip
 *.ico
+*.jks
+*.keystore
 
-# Build & local runtime folders
+# Windows build & local runtime folders
 build/
 tools/
 dist/
 bin/
 obj/
+
+# Android / Gradle build outputs & local machine config
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
+android/keystore.properties
+android/keystore/
 
 # Runtime journals & temporary media
 *.tmp
@@ -28,6 +42,7 @@ obj/
 .vs/
 .idea/
 .vscode/
+*.iml
 *.user
 *.suo
 Thumbs.db
